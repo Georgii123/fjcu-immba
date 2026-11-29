@@ -375,7 +375,7 @@
     if (!me()) { el.innerHTML = `<p class="text-sm text-slate-500">${t('Log in to see your orders.', '請登入以查看您的訂單。')}</p>`; return; }
     if (!state.buyerOrders.length) { el.innerHTML = `<p class="bg-white border border-dashed border-slate-300 p-6 text-sm text-slate-500 text-center">${t('No orders yet.', '目前還沒有訂單。')}</p>`; return; }
     el.innerHTML = state.buyerOrders.map(o => `
-      <article class="bg-white border border-slate-200 p-5">
+      <article data-oid="${o.id}" class="bg-white border border-slate-200 p-5">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div class="min-w-0">
             <p class="text-[11px] font-mono text-slate-400">${t('Order {id} · {when}', '訂單 {id} · {when}', { id: shortId(o.id), when: when(o.created_at) })}</p>
@@ -439,7 +439,7 @@
       return `<div class="bg-white border border-slate-200">
         <h3 class="px-4 py-3 border-b border-slate-200 text-sm font-bold flex justify-between">${title}<span class="text-slate-400">${list.length}</span></h3>
         <div class="divide-y divide-slate-100">${list.length ? list.map(o => `
-          <div class="p-4 text-sm">
+          <div data-oid="${o.id}" class="p-4 text-sm">
             <p class="text-[11px] font-mono text-slate-500 break-all">${t('Order ID {id}', '訂單編號 {id}', { id: esc(o.id) })}</p>
             <p class="text-[11px] text-slate-400">${t('Ordered {when}', '下單時間 {when}', { when: when(o.created_at) })}</p>
             <p class="font-bold mt-1">${orderItems(o)}</p>
@@ -564,11 +564,16 @@
   async function openNotes() {
     openDialog(`${dlgHead(t('Notifications', '通知'))}
       <div class="max-h-[60vh] overflow-y-auto divide-y divide-slate-100">
-        ${state.notes.length ? state.notes.map(n => `
-          <div class="px-6 py-3 ${n.read_at ? '' : 'bg-amber-50'}">
-            <p class="text-sm ${n.read_at ? 'text-slate-600' : 'font-semibold'}">${esc(dbText(n.message))}</p>
-            <p class="text-[11px] text-slate-400 mt-0.5">${when(n.created_at)}</p>
-          </div>`).join('') : `<p class="px-6 py-8 text-sm text-slate-500 text-center">${t('No notifications yet. You will see new orders and status changes here.', '目前沒有通知。新訂單和狀態變更會顯示在這裡。')}</p>`}
+        ${state.notes.length ? state.notes.map(n => {
+          const f = findOrder(n.order_id), todo = f && stepsFor(f.o, f.seller).acts.some(a => a[0] !== 'cancel');
+          return `
+          <button type="button" data-note="${n.id}" class="w-full text-left flex items-center gap-3 px-6 py-3 hover:bg-slate-100 focus:outline-none focus:bg-slate-100 ${n.read_at ? '' : 'bg-amber-50'}">
+            <span class="flex-1 min-w-0">
+              <span class="block text-sm ${n.read_at ? 'text-slate-600' : 'font-semibold'}">${esc(dbText(n.message))}</span>
+              <span class="block text-[11px] text-slate-400 mt-0.5">${when(n.created_at)}${todo ? ` · <b class="text-burgundy uppercase tracking-wider">${t('Action needed', '待處理')}</b>` : ''}</span>
+            </span>
+            <span class="text-slate-400 text-lg" aria-hidden="true">›</span>
+          </button>`; }).join('') : `<p class="px-6 py-8 text-sm text-slate-500 text-center">${t('No notifications yet. You will see new orders and status changes here.', '目前沒有通知。新訂單和狀態變更會顯示在這裡。')}</p>`}
       </div>`);
     const unread = state.notes.filter(n => !n.read_at).map(n => n.id);
     if (unread.length) {
@@ -576,6 +581,62 @@
       state.notes.forEach(n => { if (!n.read_at) n.read_at = new Date().toISOString(); });
       renderAccount();
     }
+  }
+
+  // One notification opened: its order, with the next step this person can take.
+  function findOrder(id) {
+    const sold = state.sellerOrders.find(o => o.id === id); if (sold) return { o: sold, seller: true };
+    const bought = state.buyerOrders.find(o => o.id === id); return bought ? { o: bought, seller: false } : null;
+  }
+  function stepsFor(o, seller) {
+    const cancel = ['cancel', t('Cancel order', '取消訂單')];
+    if (seller) {
+      if (o.status === 'pending_payment') return { hint: t('Confirm the payment once you have received it.', '收到款項後，請確認收款。'), acts: [['confirm_payment', t('Confirm payment', '確認收款')], cancel] };
+      if (o.status === 'ready_to_ship') return { hint: t('Payment is confirmed. Send the item or hand it over, then mark it as shipped.', '已確認收款。寄出或面交商品後，請標記為已出貨。'), acts: [['ship', t('Mark as shipped', '標記為已出貨')]] };
+      if (o.status === 'shipped') return { hint: t('Waiting for the buyer to receive it. You can mark it completed.', '等待買家收貨。您也可以標記為完成。'), acts: [['complete', t('Mark completed', '標記為完成')]] };
+    } else {
+      if (o.status === 'pending_payment') return { hint: t('Pay the seller ({email}) through the platform or an agreed channel. The seller confirms the payment here.', '請透過平台或雙方約定的方式付款給賣家（{email}）。賣家會在此確認收款。', { email: o.seller_email }), acts: [cancel] };
+      if (o.status === 'ready_to_ship') return { hint: t('Nothing to do yet: the seller is preparing your order.', '目前不需操作：賣家正在準備您的訂單。'), acts: [] };
+      if (o.status === 'shipped') return { hint: t('When the item arrives, confirm that you received it.', '收到商品後，請確認收貨。'), acts: [['complete', t('I received it', '我已收到')]] };
+    }
+    return { hint: t('No action needed. This order is closed.', '不需操作，此訂單已結束。'), acts: [] };
+  }
+  function openNote(noteId, result) {
+    const n = state.notes.find(x => String(x.id) === String(noteId)); if (!n) return openNotes();
+    const f = findOrder(n.order_id);
+    const back = `<button type="button" data-notes-back class="text-xs font-bold text-burgundy hover:underline">‹ ${t('All notifications', '所有通知')}</button>`;
+    const note = result ? `<p class="text-sm px-3 py-2 ${result.bad ? 'bg-red-50 text-red-800' : 'bg-emerald-50 text-emerald-900'}" role="${result.bad ? 'alert' : 'status'}">${esc(result.msg)}</p>` : '';
+    if (!f) return openDialog(`${dlgHead(t('Notification', '通知內容'))}<div class="px-6 py-4 space-y-3">${back}<p class="text-sm">${esc(dbText(n.message))}</p>${note}<p class="text-sm text-slate-500">${t('This order is no longer available.', '找不到這筆訂單。')}</p></div>`);
+    const { o, seller } = f, step = stepsFor(o, seller);
+    openDialog(`${dlgHead(t('Order {id}', '訂單 {id}', { id: shortId(o.id) }))}
+      <div class="px-6 py-4 space-y-3 max-h-[70vh] overflow-y-auto">
+        ${back}
+        <p class="text-xs text-slate-500">${esc(dbText(n.message))} · ${when(n.created_at)}</p>
+        ${note}
+        <div class="border border-slate-200 p-4 text-sm space-y-1">
+          <div class="flex flex-wrap items-start justify-between gap-2"><p class="font-bold min-w-0">${orderItems(o)}</p>${pill(o.status)}</div>
+          <p class="text-xs text-slate-600">${seller ? `${t('Buyer: ', '買家：')}${esc(o.buyer_name)} (${esc(o.buyer_email)})` : `${t('Seller: ', '賣家：')}${esc(o.seller_name)}`}</p>
+          <p class="text-xs text-slate-600">${shipL(o.shipping_method)} · ${t('Total {x}', '總額 {x}', { x: money(o.total) })}</p>
+          ${o.ship_to ? `<p class="text-xs font-semibold whitespace-pre-line">${seller ? t('Ship to: ', '寄送至：') : t('Deliver to: ', '收件資料：')}${esc(o.ship_to)}</p>` : ''}
+          <div class="pt-2">${progress(o)}</div>
+        </div>
+        <p class="text-sm font-semibold">${esc(step.hint)}</p>
+        <div class="flex flex-wrap gap-2">
+          ${step.acts.map(([act, label]) => `<button type="button" data-note-act="${act}" data-order="${o.id}" data-from="${n.id}" class="${act === 'cancel' ? BTN_LINE : BTN_DARK}">${label}</button>`).join('')}
+          ${seller && o.status === 'cancelled' ? '' : `<button type="button" data-goto="${o.id}" class="${BTN_LINE}">${t('Show in order list', '在訂單列表中查看')}</button>`}
+        </div>
+      </div>`);
+  }
+  function showOrder(orderId) {
+    const f = findOrder(orderId); if (!f) return;
+    dlg.close();
+    state.mode = f.seller ? 'seller' : 'buyer';
+    try { localStorage.setItem('market_mode', state.mode); } catch { /* per-browser convenience only */ }
+    render();
+    const card = document.querySelector(`[data-oid="${orderId}"]`); if (!card) return;
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    card.classList.add('ring-2', 'ring-burgundy');
+    setTimeout(() => card.classList.remove('ring-2', 'ring-burgundy'), 4000);
   }
 
   // Log in / register / forgot password / choose a new password (after the reset email link).
@@ -752,10 +813,19 @@
   const CONFIRM = () => ({ cancel: t('Cancel this order? The items go back into stock.', '要取消這筆訂單嗎？商品會回到庫存。'), complete: t('Mark this order as completed?', '要將這筆訂單標記為完成嗎？') });
   const DONE = () => ({ confirm_payment: t('Payment confirmed. The order is ready to ship.', '已確認收款，訂單可以出貨了。'), ship: t('Marked as shipped. The buyer can see it.', '已標記為出貨，買家可以看到。'), complete: t('Order completed. It stays in the sales history.', '訂單已完成，會保留在銷售紀錄中。'), cancel: t('Order cancelled and stock returned.', '訂單已取消，庫存已退回。') });
   async function advance(orderId, action) {
-    if (CONFIRM()[action] && !confirm(CONFIRM()[action])) return;
+    if (CONFIRM()[action] && !confirm(CONFIRM()[action])) return null;
     const { error } = await sb.rpc('market_advance_order', { p_order: orderId, p_action: action });
-    if (error) return flash(friendly(error), true);
-    flash(DONE()[action]); await refresh();
+    const result = error ? { msg: friendly(error), bad: true } : { msg: DONE()[action] };
+    flash(result.msg, result.bad); await refresh();
+    return result;
+  }
+  // Same step, taken from inside an opened notification: the dialog stays open and shows the new status.
+  async function advanceFromNote(el) {
+    const buttons = [...dlg.querySelectorAll('[data-note-act]')];
+    buttons.forEach(b => { b.disabled = true; });
+    const result = await advance(el.dataset.order, el.dataset.noteAct);
+    if (!result) return buttons.forEach(b => { b.disabled = false; });
+    if (dlg.open) openNote(el.dataset.from, result);
   }
 
   // ───────── events ─────────
@@ -773,7 +843,10 @@
     if (el.id === 'btn-csv') return exportCsv();
     if (el.id === 'f-clear') { $('filters').reset(); $('f-stock').checked = true; return renderProducts(); }
     if (el.dataset.edit) return openListingForm(state.myListings.find(p => p.id === el.dataset.edit));
-    if (el.id === 'btn-notes') return openNotes();
+    if (el.id === 'btn-notes' || 'notesBack' in el.dataset) return openNotes();
+    if (el.dataset.note) return openNote(el.dataset.note);
+    if (el.dataset.noteAct) return advanceFromNote(el);
+    if (el.dataset.goto) return showOrder(el.dataset.goto);
     if (el.id === 'btn-cart' || el.id === 'btn-cart-bar') return $('cart').scrollIntoView({ behavior: 'smooth', block: 'start' });
     if (el.dataset.sold) {
       const p = state.myListings.find(x => x.id === el.dataset.sold);

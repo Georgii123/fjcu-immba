@@ -74,6 +74,12 @@ async function openPage(browser, { uid = null, mode = 'buyer', width = 1440, pag
         db.cart = []; db.orders.push({ id: 'o' + db.rpcCalls }); return json(['ord-' + db.rpcCalls]);
       }
       if (t === 'market_admin_members') return role === 'member' ? json({ code: '42501', message: 'Platform admins only.' }, 400) : json([]);
+      if (t === 'market_advance_order') {
+        db.advanced = (db.advanced || []).concat(body.p_action);
+        if (db.advanceError) return json({ code: 'P0001', message: db.advanceError }, 400);
+        const o = (db.myOrders || []).find(x => x.id === body.p_order);
+        if (o) o.status = { confirm_payment: 'ready_to_ship', ship: 'shipped', complete: 'completed', cancel: 'cancelled' }[body.p_action];
+      }
       return json(null);
     }
     if (t === 'market_products') {
@@ -91,7 +97,11 @@ async function openPage(browser, { uid = null, mode = 'buyer', width = 1440, pag
       return json(db.cart.map(c => ({ ...c, market_products: db.products.find(p => p.id === c.product_id) })));
     }
     if (t === 'market_settings') return json([{ platform_fee: 4, delivery_fee: 110, cvs_fee: 65, island_fee: 200 }]);
-    if (t === 'market_orders') return json(db.adminOrders || []);
+    if (t === 'market_orders') {
+      const mine = /(seller|buyer)_id=eq\.([^&]+)/.exec(q);
+      if (db.myOrders && mine) return json(db.myOrders.filter(o => o[mine[1] + '_id'] === mine[2]));
+      return json(db.adminOrders || []);
+    }
     if (t === 'market_notifications') return method === 'PATCH' ? json(null, 204) : json(db.notes.filter(n => n.user_id === uid));
     if (t === 'profiles') return json([{ user_id: uid, full_name: uid === SELLER ? 'Test Seller' : 'Test Buyer', email: 'x@example.com', role, market_status: 'active' }]);
     return json([]);
@@ -212,7 +222,7 @@ const visible = (p, sel) => p.locator(sel).first().isVisible().catch(() => false
     const badge = await text(p, '#btn-notes span');
     record('10 Notification', 'Seller sees a new-order notification', 'bell shows 1 unread', `badge: ${badge}`, badge === '1');
     await p.click('#btn-notes');
-    record('10 Notification', 'Open notifications', 'message “New order …”', await text(p, '#dlg .px-6 p'), /New order/.test(await text(p, '#dlg .px-6 p')));
+    record('10 Notification', 'Open notifications', 'message “New order …”', await text(p, '#dlg [data-note]'), /New order/.test(await text(p, '#dlg [data-note]')));
     await p.click('[data-close]');
     await p.click('#btn-new');
     await p.fill('#l-name', 'Test item');
@@ -288,7 +298,7 @@ const visible = (p, sel) => p.locator(sel).first().isVisible().catch(() => false
   {
     const { p, errors } = await openPage(browser, { uid: SELLER, mode: 'seller', lang: 'zh' });
     await p.click('#btn-notes'); await p.waitForTimeout(300);
-    record('12 Chinese', 'Order notification (written in English by the database) shows in Chinese', '新訂單 #abcd1234，買家：Test Buyer（NT$900）…', await text(p, '#dlg p'), /^新訂單 #abcd1234，買家：Test Buyer（NT\$900）。收到款項後請確認付款。$/.test(await text(p, '#dlg p')));
+    record('12 Chinese', 'Order notification (written in English by the database) shows in Chinese', '新訂單 #abcd1234，買家：Test Buyer（NT$900）…', await text(p, '#dlg [data-note] span span'), /^新訂單 #abcd1234，買家：Test Buyer（NT\$900）。收到款項後請確認付款。$/.test(await text(p, '#dlg p')));
     await p.click('[data-close]');
     const eng = await leftover(p, '#account-box, #summary, #seller-view h2, #seller-view h3, #seller-view th, #listings button, #seller-orders button', /Test Seller|Test Buyer/g);
     record('12 Chinese', 'Seller screen (headings, buttons, tables) has no English left over', 'no English words', JSON.stringify(eng), eng.length === 0);
@@ -357,6 +367,61 @@ const visible = (p, sel) => p.locator(sel).first().isVisible().catch(() => false
     await p.fill('#f-from', '2030-01-01'); await p.click('#btn-report'); await p.waitForTimeout(200);
     record('14 Back office', 'Report with no completed transactions', 'clear message, no file', await text(p, '#status-msg'), /nothing to report/.test(await text(p, '#status-msg')));
     await p.screenshot({ path: path.join(SHOTS, 'admin-report.png') });
+    allErrors.push(...errors);
+  }
+
+  // ── 15 Notifications open their order and offer the next step ──
+  const noteDb = (status, to = SELLER) => {
+    const db = fakeDb();
+    db.myOrders = [ord('o-note-1', status, null, 900, 0, 'pickup', { buyer_id: BUYER, seller_id: SELLER })];
+    db.notes = [{ id: 7, user_id: to, order_id: 'o-note-1', message: 'New order #o-note-1 from Test Buyer (NT$900). Confirm the payment when you receive it.', created_at: '2026-11-23T10:00:00Z', read_at: null }];
+    return db;
+  };
+  const acts = p => p.locator('#dlg [data-note-act]').allTextContents().then(a => a.join(' | '));
+  {
+    const { p, errors, db } = await openPage(browser, { uid: SELLER, mode: 'buyer', db: noteDb('pending_payment') });
+    await p.click('#btn-notes');
+    record('15 Notifications', 'List marks a notification that still needs a step', 'tag “Action needed”', await text(p, '#dlg [data-note]'), /Action needed/.test(await text(p, '#dlg [data-note]')));
+    await p.click('#dlg [data-note]');
+    record('15 Notifications', 'Click a notification', 'opens its order with the buyer and the next step', await text(p, '#dlg h2'), /Order o-note-1/.test(await text(p, '#dlg h2')) && /Buyer o-note-1/.test(await text(p, '#dlg')) && (await acts(p)) === 'Confirm payment | Cancel order');
+    await p.screenshot({ path: path.join(SHOTS, 'note-open.png') });
+    await p.click('#dlg [data-note-act="confirm_payment"]'); await p.waitForTimeout(600);
+    record('15 Notifications', 'Confirm payment inside the notification', 'success message; next step is shipping', await acts(p), /Payment confirmed/.test(await text(p, '#dlg [role=status]')) && (await acts(p)) === 'Mark as shipped');
+    await p.click('#dlg [data-note-act="ship"]'); await p.waitForTimeout(600);
+    await p.click('#dlg [data-note-act="complete"]'); await p.waitForTimeout(600);
+    record('15 Notifications', 'Ship, then complete, from the same window', 'order closed, no more buttons', `${db.advanced.join(', ')}; ${await text(p, '#dlg')}`.slice(0, 120), db.advanced.join() === 'confirm_payment,ship,complete' && (await acts(p)) === '' && /No action needed/.test(await text(p, '#dlg')));
+    await p.click('#dlg [data-goto]'); await p.waitForTimeout(700);
+    record('15 Notifications', '“Show in order list” (starting in buyer mode)', 'switches to seller mode and highlights the order', 'seller view', await visible(p, '#seller-orders [data-oid="o-note-1"].ring-2') && !(await visible(p, '#dlg h2')));
+    allErrors.push(...errors);
+  }
+  {
+    const db = noteDb('pending_payment'); db.advanceError = 'This order was already updated.';
+    const { p, errors } = await openPage(browser, { uid: SELLER, mode: 'seller', db });
+    await p.click('#btn-notes'); await p.click('#dlg [data-note]'); await p.click('#dlg [data-note-act="confirm_payment"]'); await p.waitForTimeout(600);
+    record('15 Notifications', 'The database refuses the step', 'error shown inside the window, buttons usable', await text(p, '#dlg [role=alert]'), /already updated/.test(await text(p, '#dlg [role=alert]')) && await p.locator('#dlg [data-note-act="confirm_payment"]').isEnabled());
+    await p.click('#dlg [data-notes-back]');
+    record('15 Notifications', '“All notifications” goes back to the list', 'list again', await text(p, '#dlg h2'), (await text(p, '#dlg h2')) === 'Notifications');
+    allErrors.push(...errors);
+  }
+  {
+    const { p, errors } = await openPage(browser, { uid: BUYER, width: 390, db: noteDb('shipped', BUYER) });
+    await p.click('#btn-notes'); await p.click('#dlg [data-note]');
+    record('15 Notifications', 'Buyer opens a “shipped” notification (phone)', 'button “I received it”', await acts(p), (await acts(p)) === 'I received it' && (await p.evaluate(() => document.documentElement.scrollWidth)) <= 390);
+    await p.screenshot({ path: path.join(SHOTS, 'note-buyer-phone.png') });
+    await p.click('#dlg [data-note-act="complete"]'); await p.waitForTimeout(600);
+    record('15 Notifications', 'Buyer confirms receipt from the notification', 'order completed', await text(p, '#dlg [role=status]'), /Order completed/.test(await text(p, '#dlg [role=status]')));
+    allErrors.push(...errors);
+  }
+  {
+    const { p, errors } = await openPage(browser, { uid: SELLER, mode: 'seller', lang: 'zh', db: noteDb('ready_to_ship') });
+    await p.click('#btn-notes'); await p.click('#dlg [data-note]');
+    record('15 Notifications', 'Chinese: opened notification', '標記為已出貨', await acts(p), (await acts(p)) === '標記為已出貨' && /所有通知/.test(await text(p, '#dlg [data-notes-back]')));
+    allErrors.push(...errors);
+  }
+  {
+    const { p, errors } = await openPage(browser, { uid: SELLER, mode: 'seller' });
+    await p.click('#btn-notes'); await p.click('#dlg [data-note]');
+    record('15 Notifications', 'Notification whose order cannot be found', 'clear message, no buttons', await text(p, '#dlg'), /no longer available/.test(await text(p, '#dlg')) && (await acts(p)) === '');
     allErrors.push(...errors);
   }
 
