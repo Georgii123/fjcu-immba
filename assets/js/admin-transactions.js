@@ -55,6 +55,7 @@
       (!from || o.created_at.slice(0, 10) >= from) && (!to || o.created_at.slice(0, 10) <= to));
   }
 
+  let liveTiles = null, commissionNow = 0;
   function render() {
     const live = orders.filter(o => o.status !== 'cancelled'), done = orders.filter(o => o.status === 'completed');
     const tile = (l, v, sub) => `<div class="bg-white border border-slate-200 p-4"><p class="text-[11px] uppercase tracking-wider font-bold text-slate-500">${l}</p><p class="font-serif text-2xl font-bold mt-1">${v}</p><p class="text-[11px] text-slate-500">${sub}</p></div>`;
@@ -63,6 +64,9 @@
       tile('Total transaction amount', money(live.reduce((n, o) => n + o.total, 0)), 'excluding cancelled orders') +
       tile('Your commission (completed)', money(done.reduce((n, o) => n + o.platform_fee, 0)), `${done.length} completed × ${money(settings ? settings.platform_fee : 0)} · ${money(live.filter(o => o.status !== 'completed').reduce((n, o) => n + o.platform_fee, 0))} still pending`) +
       tile('Needs attention', orders.filter(stuck).length, `open, no change for ${STUCK_DAYS}+ days`);
+
+    commissionNow = done.reduce((n, o) => n + o.platform_fee, 0);
+    if (window.LiveAPI) { if (!liveTiles) liveTiles = LiveAPI.mountTiles($('live-tiles'), () => commissionNow); else liveTiles.render(); }
 
     const list = filtered();
     $('count').textContent = `${list.length} of ${orders.length} transactions`;

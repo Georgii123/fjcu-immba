@@ -57,6 +57,11 @@
   </section>
 
 
+  <!-- ==================== CAMPUS LIVE INFO (weather + exchange rates, live APIs) ==================== -->
+  <section id="live" class="bg-slate-50 border-b border-slate-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14" id="campus-live"></div>
+  </section>
+
   <!-- ==================== LATEST NEWS & INSIGHTS ==================== -->
   <section id="news" class="py-20 bg-white border-b border-slate-200">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -122,5 +127,7 @@
   <script src="assets/js/news-seed.js"></script>
   <script src="assets/js/news-store.js"></script>
   <script src="assets/js/app.js"></script>
+  <script src="assets/js/live-api.js"></script>
+  <script>LiveAPI.mountCampus(document.getElementById('campus-live'));</script>
 </body>
 </html>

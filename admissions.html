@@ -54,6 +54,8 @@
       <ul id="admission-docs" class="grid sm:grid-cols-2 gap-4">
         <!-- Rendered dynamically by app.js -->
       </ul>
+
+      <div id="converter" class="mt-12 max-w-3xl"></div>
     </div>
   </section>
 
@@ -70,5 +72,7 @@
   <!-- Scripts -->
   <script src="assets/js/data.js"></script>
   <script src="assets/js/app.js"></script>
+  <script src="assets/js/live-api.js"></script>
+  <script>LiveAPI.mountConverter(document.getElementById('converter'));</script>
 </body>
 </html>

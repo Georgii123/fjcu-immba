@@ -55,6 +55,8 @@
   // ───────── helpers ─────────
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const money = n => 'NT$' + Number(n || 0).toLocaleString('en-US');
+  // Live exchange rate (Frankfurter API): optional approximate price in the currency chosen in the picker.
+  const fx = n => { const a = window.LiveAPI ? LiveAPI.approx(Number(n || 0), { lang: LANG }) : ''; return a ? `<span class="text-xs font-semibold text-slate-500 font-sans">${a}</span>` : ''; };
   const when = d => d ? new Date(d).toLocaleString(isZh() ? 'zh-TW' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
   const shortId = id => String(id).slice(0, 8);
   // Delivery choice: receive in person (free) or a shipment within Taiwan (price depends on the service).
@@ -294,7 +296,7 @@
           <p class="text-[10px] uppercase tracking-widest font-bold text-slate-400">${esc(catL(p.category))}</p>
           <h3 class="font-bold leading-snug mt-1"><button type="button" data-detail="${p.id}" class="text-left hover:text-burgundy">${esc(p.name)}</button></h3>
           <div class="mt-2">${stockBadge(p.quantity)}</div>
-          <p class="font-serif text-xl font-bold text-burgundy mt-2">${money(p.price)}</p>
+          <p class="font-serif text-xl font-bold text-burgundy mt-2">${money(p.price)} ${fx(p.price)}</p>
           <p class="text-xs text-slate-500 mt-1">${t('Seller: ', '賣家：')}${esc(p.seller_name)}${own ? t(' (you)', '（您）') : ''}</p>
           <div class="mt-auto pt-4">
             ${own ? `<p class="text-xs text-slate-500 italic">${t('This is your listing.', '這是您自己的商品。')}</p>`
@@ -535,7 +537,7 @@
         ${img(p.image_url, p.name, 'w-full aspect-square')}
         <div class="p-6 flex flex-col">
           <p class="text-[10px] uppercase tracking-widest font-bold text-slate-400">${esc(catL(p.category))}</p>
-          <p class="font-serif text-3xl font-bold text-burgundy mt-1">${money(p.price)}</p>
+          <p class="font-serif text-3xl font-bold text-burgundy mt-1">${money(p.price)} ${fx(p.price)}</p>
           <div class="mt-2">${stockBadge(p.quantity)}</div>
           <p class="text-sm text-slate-700 mt-4 whitespace-pre-line">${esc(p.description) || `<span class="text-slate-400">${t('No description provided.', '沒有商品說明。')}</span>`}</p>
           <p class="text-xs text-slate-500 mt-4">${t('Seller: {name} · listed {when}', '賣家：{name} · 上架時間 {when}', { name: esc(p.seller_name), when: when(p.created_at) })}</p>
@@ -916,6 +918,10 @@
     applyStatic(); render();
   };
   applyStatic();
+  if (window.LiveAPI) {
+    LiveAPI.mountPicker(document.getElementById('fx-picker'));
+    LiveAPI.onCurrencyChange(() => { try { render(); } catch (e) { /* page not ready yet */ } });
+  }
   async function onAuth(session) {
     state.session = session;
     state.profile = null;
