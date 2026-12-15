@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Dashboard | imMBA Back-Office</title>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="assets/css/main.css">
+  <script>
+    tailwind.config = { theme: { extend: { colors: { burgundy: '#800020', burgundyDark: '#5A0016' } } } };
+  </script>
+  <style>.font-num{font-family:Palatino,'Palatino Linotype','Book Antiqua','Times New Roman',serif;font-variant-numeric:lining-nums tabular-nums}</style>
+</head>
+<body class="bg-slate-50 text-slate-900 antialiased">
+
+  <!-- ==================== TOP BAR ==================== -->
+  <header class="bg-slate-900 text-white">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 min-h-16 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <div class="flex items-center gap-3 min-w-0">
+        <img src="assets/img/seal.svg" alt="" class="w-10 h-10 shrink-0" aria-hidden="true">
+        <div class="min-w-0">
+          <div class="text-[10px] uppercase tracking-widest text-slate-400 font-bold">imMBA Back-Office</div>
+          <h1 class="font-serif text-lg font-bold leading-tight truncate">Dashboard</h1>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-3 text-xs font-bold">
+        <a href="index.html" class="px-3 py-2 border border-slate-600 hover:border-white transition">&larr; Back to website</a>
+        <span id="user-email" class="hidden text-slate-300 font-normal max-w-[14rem] truncate"></span>
+        <button id="btn-logout" type="button" class="hidden px-3 py-2 bg-burgundy hover:bg-burgundyDark transition">Log out</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+
+    <section id="auth" class="max-w-md mx-auto bg-white border border-slate-200 p-8 hidden"></section>
+
+    <div id="app" class="hidden">
+      <div class="mb-6">
+        <nav class="flex flex-wrap items-end gap-x-6 gap-y-2" aria-label="Back-office sections">
+            <a href="admin-news.html" class="font-serif text-2xl sm:text-3xl font-bold text-slate-400 hover:text-burgundy border-b-4 border-transparent pb-1 transition">Announcements</a>
+            <a href="admin-faculty.html" class="font-serif text-2xl sm:text-3xl font-bold text-slate-400 hover:text-burgundy border-b-4 border-transparent pb-1 transition">Faculty</a>
+            <a href="admin-alumni.html" class="font-serif text-2xl sm:text-3xl font-bold text-slate-400 hover:text-burgundy border-b-4 border-transparent pb-1 transition">Alumni</a>
+            <a href="admin-users.html" class="hidden font-serif text-2xl sm:text-3xl font-bold text-slate-400 hover:text-burgundy border-b-4 border-transparent pb-1 transition" data-super-only>Admins <span data-pending-badge class="hidden ml-1 align-middle px-2 py-0.5 bg-burgundy text-white rounded-full text-xs font-sans">&nbsp;</span></a>
+            <a href="admin-transactions.html" class="font-serif text-2xl sm:text-3xl font-bold text-slate-400 hover:text-burgundy border-b-4 border-transparent pb-1 transition">Transactions</a>
+            <a href="admin-dashboard.html" class="font-serif text-2xl sm:text-3xl font-bold text-slate-900 border-b-4 border-burgundy pb-1" aria-current="page">Dashboard</a>
+            <a href="admin-activity.html" class="font-serif text-2xl sm:text-3xl font-bold text-slate-400 hover:text-burgundy border-b-4 border-transparent pb-1 transition">Activity Log</a>
+          </nav>
+      </div>
+
+      <p id="status-msg" class="mb-4 text-sm font-semibold hidden" role="status" aria-live="polite"></p>
+      <div class="flex flex-wrap items-end justify-between gap-4 mb-6">
+        <p class="text-sm text-slate-600 max-w-2xl">Four numbers that summarise every imMBA Market transaction. Each one is compared with the period before it.</p>
+        <label class="text-xs font-bold text-slate-600">Period
+          <select id="period" class="ml-2 border border-slate-300 bg-white px-3 py-2 text-sm font-normal focus:outline-none focus:border-burgundy">
+            <option value="30" selected>Last 30 days</option><option value="7">Last 7 days</option><option value="90">Last 90 days</option><option value="0">All time</option>
+          </select></label>
+      </div>
+
+      <div id="kpis" class="grid sm:grid-cols-2 gap-4"></div>
+      <p id="kpi-note" class="mt-6 text-xs text-slate-500 max-w-3xl"></p>
+    </div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="assets/js/supabase-config.js"></script>
+  <script src="assets/js/admin-auth.js"></script>
+  <script src="assets/js/admin-dashboard.js"></script>
+</body>
+</html>
