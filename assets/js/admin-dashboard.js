@@ -40,12 +40,91 @@
     return `<span class="font-bold ${up ? 'text-emerald-700' : 'text-red-700'}">${up ? '▲' : '▼'} ${txt}</span> <span class="text-slate-500">vs previous period</span>`;
   }
 
-  function card(key, title, big, line, sub, why) {
+
+  // ---------- charts (plain SVG, no library) ----------
+  const NAVY = '#0f172a', BURG = '#800020', GREY = '#cbd5e1', GREEN = '#047857', AMBER = '#b45309';
+  const short = n => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(/\.0$/, '') + 'k' : String(Math.round(n));
+  const lab = t => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  const svg = (inner, label) => `<svg viewBox="0 0 360 160" class="w-full h-auto mt-4" role="img" aria-label="${esc(label)}" font-family="Inter, sans-serif" font-size="10">${inner}</svg>`;
+  const empty = msg => `<p class="mt-4 py-10 text-center text-xs text-slate-400 bg-slate-50">${msg}</p>`;
+
+  /** Time buckets for the selected period: days -> 7 daily, 30 -> 6 x 5 days, 90 -> 9 x 10 days, all time -> months (max 12). */
+  function buckets() {
+    const { days, now } = ctx, out = [];
+    if (days) {
+      const n = days === 7 ? 7 : days === 30 ? 6 : 9, size = days / n * DAY;
+      for (let i = 0; i < n; i++) { const a = now - days * DAY + i * size; out.push({ a, b: i === n - 1 ? now + 1 : a + size, label: lab(a) }); }
+    } else {
+      if (!orders.length) return out;
+      const first = new Date(Math.min(...orders.map(o => +new Date(o.created_at))));
+      let d = new Date(first.getFullYear(), first.getMonth(), 1);
+      const cur = new Date(new Date(now).getFullYear(), new Date(now).getMonth(), 1);
+      while (d <= cur) { const e = new Date(d.getFullYear(), d.getMonth() + 1, 1); out.push({ a: +d, b: +e, label: d.toLocaleDateString('en-GB', { month: 'short', year: '2-digit' }) }); d = e; }
+      return out.slice(-12);
+    }
+    return out;
+  }
+  const inB = (o, b) => { const t = +new Date(o.created_at); return t >= b.a && t < b.b; };
+  const nice = v => { const e = Math.pow(10, Math.floor(Math.log10(v))), m = v / e; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * e; };   // round axis top to 1/2/5 x 10^n
+  const frame = (max, w = 360, h = 160, L = 34, R = 8, T = 14, B = 26) => {
+    const y = v => T + (h - T - B) * (1 - v / max);
+    const grid = [0, .5, 1].map(f => `<line x1="${L}" x2="${w - R}" y1="${y(max * f)}" y2="${y(max * f)}" stroke="#e2e8f0"/><text x="${L - 4}" y="${y(max * f) + 3}" text-anchor="end" fill="#64748b">${short(max * f)}</text>`).join('');
+    return { y, grid, L, R, T, B, w, h };
+  };
+  const xlabels = (bs, x) => bs.map((b, i) => (bs.length > 8 && i % 2) ? '' : `<text x="${x(i)}" y="154" text-anchor="middle" fill="#64748b">${b.label}</text>`).join('');
+
+  /** Column chart: order value per time bucket. */
+  function columnChart() {
+    const bs = buckets(); if (!bs.length) return empty('No orders yet.');
+    const vals = bs.map(b => orders.filter(o => inB(o, b) && o.status !== 'cancelled').reduce((n, o) => n + (o.total || 0), 0));
+    const max = nice(Math.max(10, ...vals) * 1.1), f = frame(max), step = (f.w - f.L - f.R) / bs.length, bw = Math.min(34, step * .62);
+    const x = i => f.L + step * i + step / 2;
+    const bars = vals.map((v, i) => `<g><rect x="${x(i) - bw / 2}" y="${f.y(v)}" width="${bw}" height="${Math.max(0, f.y(0) - f.y(v))}" fill="${NAVY}"><title>${bs[i].label}: ${money(v)}</title></rect>${v ? `<text x="${x(i)}" y="${f.y(v) - 3}" text-anchor="middle" fill="${NAVY}" font-weight="700">${short(v)}</text>` : ''}</g>`).join('');
+    return svg(f.grid + bars + xlabels(bs, x), 'Column chart of order value per period: ' + vals.map((v, i) => bs[i].label + ' ' + money(v)).join(', '));
+  }
+
+  /** Line chart: commission earned (running total) per time bucket. */
+  function lineChart() {
+    const bs = buckets(); if (!bs.length) return empty('No orders yet.');
+    let run = 0; const vals = bs.map(b => (run += orders.filter(o => inB(o, b) && o.status === 'completed').reduce((n, o) => n + (o.platform_fee || 0), 0)));
+    const max = nice(Math.max(4, ...vals) * 1.15), f = frame(max), step = (f.w - f.L - f.R) / bs.length, x = i => f.L + step * i + step / 2;
+    const pts = vals.map((v, i) => `${x(i)},${f.y(v)}`).join(' ');
+    const area = `${x(0)},${f.y(0)} ${pts} ${x(vals.length - 1)},${f.y(0)}`;
+    const dots = vals.map((v, i) => `<circle cx="${x(i)}" cy="${f.y(v)}" r="3.5" fill="${BURG}"><title>${bs[i].label}: ${money(v)} earned so far</title></circle>`).join('');
+    return svg(f.grid + `<polygon points="${area}" fill="${BURG}" opacity=".08"/><polyline points="${pts}" fill="none" stroke="${BURG}" stroke-width="2.5" stroke-linejoin="round"/>` + dots +
+      `<text x="${x(vals.length - 1)}" y="${f.y(vals[vals.length - 1]) - 8}" text-anchor="end" fill="${BURG}" font-weight="700">${money(vals[vals.length - 1])}</text>` + xlabels(bs, x),
+      'Line chart of commission earned, running total: ' + vals.map((v, i) => bs[i].label + ' ' + money(v)).join(', '));
+  }
+
+  /** Donut (pie) chart: completed / cancelled / still open. */
+  function pieChart() {
+    const c = ctx.c, parts = [['Completed', c.completed, GREEN], ['Cancelled', c.cancelled, '#94a3b8'], ['Still open', c.open, AMBER]], tot = c.n;
+    if (!tot) return empty('No orders in this period.');
+    const R = 52, CX = 80, CY = 80, C2 = 2 * Math.PI * R; let off = 0;
+    const arcs = parts.filter(x => x[1]).map(([n, v, col]) => { const len = v / tot * C2, a = `<circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="${col}" stroke-width="22" stroke-dasharray="${len} ${C2 - len}" stroke-dashoffset="${-off}" transform="rotate(-90 ${CX} ${CY})"><title>${n}: ${v} of ${tot}</title></circle>`; off += len; return a; }).join('');
+    const legend = parts.map(([n, v, col], i) => `<rect x="170" y="${48 + i * 26}" width="11" height="11" fill="${col}"/><text x="188" y="${58 + i * 26}" fill="#0f172a" font-size="11"><tspan font-weight="700">${v}</tspan> ${n}</text>`).join('');
+    const mid = c.rate == null ? '—' : Math.round(c.rate * 100) + '%';
+    return svg(arcs + `<text x="${CX}" y="${CY + 2}" text-anchor="middle" font-size="18" font-weight="700" fill="#0f172a">${mid}</text><text x="${CX}" y="${CY + 15}" text-anchor="middle" fill="#64748b" font-size="9">completed</text>` + legend,
+      `Pie chart of ${tot} orders: ${c.completed} completed, ${c.cancelled} cancelled, ${c.open} still open`);
+  }
+
+  /** Column chart: stuck orders grouped by how long they have waited. */
+  function attentionChart() {
+    const g = [['7-13 days', 7, 14], ['14-29 days', 14, 30], ['30+ days', 30, 1e9]];
+    const vals = g.map(([, a, b]) => ctx.stuck.filter(o => { const d = (Date.now() - new Date(o.updated_at)) / DAY; return d >= a && d < b; }).length);
+    const max = nice(Math.max(2, ...vals) * 1.2), f = frame(max), step = (f.w - f.L - f.R) / g.length, bw = 44, x = i => f.L + step * i + step / 2;
+    const bars = vals.map((v, i) => `<g><rect x="${x(i) - bw / 2}" y="${f.y(v)}" width="${bw}" height="${Math.max(0, f.y(0) - f.y(v))}" fill="${i === 0 ? AMBER : '#b91c1c'}"><title>${g[i][0]}: ${v} order(s)</title></rect><text x="${x(i)}" y="${f.y(v) - 3}" text-anchor="middle" font-weight="700" fill="${NAVY}">${v}</text></g>`).join('');
+    const xl = g.map((gg, i) => `<text x="${x(i)}" y="154" text-anchor="middle" fill="#64748b">${gg[0]}</text>`).join('');
+    return svg(f.grid + bars + xl, 'Column chart of stuck orders by waiting time: ' + g.map((gg, i) => gg[0] + ' ' + vals[i]).join(', '));
+  }
+
+  function card(key, title, big, line, sub, why, chart) {
     return `<button type="button" data-kpi="${key}" class="text-left bg-white border border-slate-200 border-t-2 border-t-burgundy p-6 cursor-pointer transition duration-200 hover:-translate-y-1 hover:shadow-lg hover:border-burgundy focus:outline-none focus-visible:ring-2 focus-visible:ring-burgundy" aria-haspopup="dialog">
       <p class="text-[11px] uppercase tracking-wider font-bold text-slate-500">${title}</p>
       <p class="font-num text-4xl font-bold text-slate-900 mt-2 leading-none">${big}</p>
       <p class="text-xs mt-3">${line}</p>
-      <p class="text-xs text-slate-600 mt-2">${sub}</p>
+      ${chart}
+      <p class="text-xs text-slate-600 mt-3">${sub}</p>
       <p class="text-[11px] text-slate-400 mt-3 pt-3 border-t border-slate-100">${why}</p>
       <p class="text-[11px] font-bold text-burgundy mt-2 uppercase tracking-wider">View the orders &rarr;</p></button>`;
   }
@@ -61,16 +140,16 @@
     $('kpis').innerHTML =
       card('value', 'Order value', money(c.value), p ? delta(c.value, p.value) : '<span class="text-slate-500">all time</span>',
         `${c.n - c.cancelled} order${c.n - c.cancelled === 1 ? '' : 's'} placed ${label} (cancelled orders not counted).`,
-        'Why: shows how big the marketplace is and whether it is growing.') +
+        'Why: shows how big the marketplace is and whether it is growing.', columnChart()) +
       card('commission', 'Platform commission', money(c.commission), p ? delta(c.commission, p.commission) : '<span class="text-slate-500">all time</span>',
         `${c.completed} completed order${c.completed === 1 ? '' : 's'}. Only finished orders earn the fee.`,
-        'Why: this is the income the platform really keeps.') +
+        'Why: this is the income the platform really keeps.', lineChart()) +
       card('rate', 'Completion rate', c.rate == null ? '—' : Math.round(c.rate * 100) + '%', p ? delta(c.rate, p.rate, 'pp') : '<span class="text-slate-500">all time</span>',
         `${c.completed} completed · ${c.cancelled} cancelled · ${c.open} still open.`,
-        'Why: tells whether buyers and sellers can finish a deal, the trust signal of a marketplace.') +
+        'Why: tells whether buyers and sellers can finish a deal, the trust signal of a marketplace.', pieChart()) +
       card('attention', 'Needs attention', String(stuck.length), stuck.length ? `<span class="font-bold text-red-700">Act now</span>` : '<span class="font-bold text-emerald-700">All clear</span>',
         stuck.length ? `Open orders with no change for ${STUCK_DAYS}+ days. The oldest has waited ${oldest} days.` : `No open order has been stuck for ${STUCK_DAYS}+ days.`,
-        'Why: the only KPI that asks a person to do something today. It does not depend on the period.');
+        'Why: the only KPI that asks a person to do something today. It does not depend on the period.', attentionChart());
     $('kpi-note').textContent = `Period uses the date each order was placed. "Previous period" is the same number of days just before it. Updated ${new Date().toLocaleTimeString('en-GB', { hour12: false })}.`;
   }
 
