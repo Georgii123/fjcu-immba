@@ -120,8 +120,8 @@
     const s = feeds.rates.state, d = s.data;
     const head = `<div class="flex items-center justify-between gap-3 mb-3"><p class="text-[11px] uppercase tracking-wider font-bold text-slate-500">${tr(o, 'Exchange rates (New Taiwan dollar)', '匯率（新台幣）')}</p>${badge('rates', o)}</div>`;
     if (!d) return head + (s.status === 'error' ? errorBox('rates', o) : loadingBox(o, tr(o, 'Fetching live exchange rates…', '正在取得即時匯率…')));
-    const row = c => `<div><p class="text-[11px] text-slate-500">1 ${c}</p><p class="font-serif text-xl font-bold text-slate-900">NT$${(1 / d.rates[c]).toFixed(c === 'JPY' || c === 'KRW' ? 4 : 2)}</p></div>`;
-    return head + `<div class="grid grid-cols-3 gap-5">${['USD', 'EUR', 'JPY'].filter(c => d.rates[c]).map(row).join('')}</div>` +
+    const row = c => `<div class="flex items-baseline justify-between gap-4 py-2 border-b border-slate-100 last:border-0 font-serif text-xl font-bold text-slate-900"><span>1 ${c}</span><span class="text-burgundy">NT$${(1 / d.rates[c]).toFixed(c === 'JPY' || c === 'KRW' ? 4 : 2)}</span></div>`;
+    return head + `<div>${['USD', 'EUR', 'JPY'].filter(c => d.rates[c]).map(row).join('')}</div>` +
       metaLine('rates', `${tr(o, 'Source: Frankfurter (reference rates) · rate date', '來源：Frankfurter（參考匯率）· 匯率日期')} ${d.sourceDate}`, o);
   }
 
