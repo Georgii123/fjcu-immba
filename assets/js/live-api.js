@@ -109,8 +109,8 @@
     const s = feeds.weather.state, d = s.data;
     const head = `<div class="flex items-center justify-between gap-3 mb-3"><p class="text-[11px] uppercase tracking-wider font-bold text-slate-500">${tr(o, 'Weather at Fu Jen (Xinzhuang)', '輔大校園天氣（新莊）')}</p>${badge('weather', o)}</div>`;
     if (!d) return head + (s.status === 'error' ? errorBox('weather', o) : loadingBox(o, tr(o, 'Fetching live weather…', '正在取得即時天氣…')));
-    const cell = (l, v) => `<div><p class="text-[11px] text-slate-500">${l}</p><p class="font-serif text-xl font-bold text-slate-900">${v}</p></div>`;
-    return head + `<div class="flex items-end gap-5 flex-wrap"><p class="font-serif text-5xl font-bold text-burgundy leading-none" data-live="temp">${d.temp.toFixed(1)}°C</p>
+    const cell = (l, v) => `<div><p class="text-[11px] text-slate-500">${l}</p><p class="font-serif lining-nums text-xl font-bold text-slate-900">${v}</p></div>`;
+    return head + `<div class="flex items-end gap-5 flex-wrap"><p class="font-serif lining-nums text-5xl font-bold text-burgundy leading-none" data-live="temp">${d.temp.toFixed(1)}°C</p>
       <div class="grid grid-cols-3 gap-5">${cell(tr(o, 'Feels like', '體感溫度'), d.feels.toFixed(1) + '°C')}${cell(tr(o, 'Humidity', '相對濕度'), Math.round(d.humidity) + '%')}${cell(tr(o, 'Wind', '風速'), d.wind.toFixed(1) + ' km/h')}</div></div>` +
       metaLine('weather', `${tr(o, 'Source: Open-Meteo · data time', '來源：Open-Meteo · 資料時間')} ${String(d.sourceTime).replace('T', ' ')} (${tr(o, 'Taipei time', '台北時間')})`, o);
   }
@@ -120,7 +120,7 @@
     const s = feeds.rates.state, d = s.data;
     const head = `<div class="flex items-center justify-between gap-3 mb-3"><p class="text-[11px] uppercase tracking-wider font-bold text-slate-500">${tr(o, 'Exchange rates (New Taiwan dollar)', '匯率（新台幣）')}</p>${badge('rates', o)}</div>`;
     if (!d) return head + (s.status === 'error' ? errorBox('rates', o) : loadingBox(o, tr(o, 'Fetching live exchange rates…', '正在取得即時匯率…')));
-    const row = c => `<div class="flex items-baseline justify-between gap-4 py-2 border-b border-slate-100 last:border-0 font-serif text-xl font-bold text-slate-900"><span>1 ${c}</span><span class="text-burgundy">NT$${(1 / d.rates[c]).toFixed(c === 'JPY' || c === 'KRW' ? 4 : 2)}</span></div>`;
+    const row = c => `<div class="flex items-baseline justify-between gap-4 py-2 border-b border-slate-100 last:border-0 font-serif lining-nums text-xl font-bold text-slate-900"><span>1 ${c}</span><span class="text-burgundy">NT$${(1 / d.rates[c]).toFixed(c === 'JPY' || c === 'KRW' ? 4 : 2)}</span></div>`;
     return head + `<div>${['USD', 'EUR', 'JPY'].filter(c => d.rates[c]).map(row).join('')}</div>` +
       metaLine('rates', `${tr(o, 'Source: Frankfurter (reference rates) · rate date', '來源：Frankfurter（參考匯率）· 匯率日期')} ${d.sourceDate}`, o);
   }
@@ -143,7 +143,7 @@
   /** Home page strip: weather + exchange rates side by side, with its own heading. */
   function mountCampus(el) {
     return mount(el, ['weather', 'rates'], e => {
-      e.innerHTML = `<div class="max-w-3xl mb-8"><h2 class="font-serif text-3xl font-bold text-slate-900">${tr(null, 'Campus live info', '校園即時資訊')}</h2>
+      e.innerHTML = `<div class="max-w-3xl mb-8"><h2 class="font-serif lining-nums text-3xl font-bold text-slate-900">${tr(null, 'Campus live info', '校園即時資訊')}</h2>
         <p class="text-slate-500 text-xs mt-1">${tr(null, 'Live data from two public services: useful for visiting students and international applicants planning a trip to Taiwan.', '來自兩個公開服務的即時資料，方便來訪學生與國際申請者規劃來台行程。')}</p></div>
         <div class="grid md:grid-cols-2 gap-6">${card(weatherHTML(null))}${card(ratesHTML(null))}</div>`;
     });
@@ -159,7 +159,7 @@
       e.querySelector('[data-conv-badge]').innerHTML = badge('rates', null);
       if (!d) { out.innerHTML = feeds.rates.state.status === 'error' ? errorBox('rates', null) : loadingBox(null, tr(null, 'Fetching live exchange rates…', '正在取得即時匯率…')); return; }
       if (!(n >= 0)) { out.innerHTML = `<p class="text-sm text-amber-700 font-semibold">${tr(null, 'Please enter a number.', '請輸入數字。')}</p>`; return; }
-      out.innerHTML = `<p class="font-serif text-3xl font-bold text-burgundy">${fmtMoney(n * d.rates[cur], cur, null)}</p>
+      out.innerHTML = `<p class="font-serif lining-nums text-3xl font-bold text-burgundy">${fmtMoney(n * d.rates[cur], cur, null)}</p>
         <p class="text-xs text-slate-500 mt-1">NT$${n.toLocaleString('en-US')} × ${d.rates[cur]} ${cur}</p>` +
         metaLine('rates', `${tr(null, 'Source: Frankfurter (reference rates) · rate date', '來源：Frankfurter（參考匯率）· 匯率日期')} ${d.sourceDate}. ${tr(null, 'Not a bank rate; for planning only.', '非銀行匯率，僅供規劃參考。')}`, null);
     };
@@ -214,7 +214,7 @@
     const o = { lang: 'en' };
     const h = mount(el, ['weather', 'rates'], e => {
       const d = feeds.rates.state.data, c = getCommission ? getCommission() : null;
-      const usd = d && c != null ? `<p class="font-serif text-2xl font-bold text-slate-900 mt-1">${fmtMoney(c * d.rates.USD, 'USD', o)}</p><p class="text-[11px] text-slate-500 mt-1">NT$${Number(c).toLocaleString('en-US')} at the live USD rate</p>` :
+      const usd = d && c != null ? `<p class="font-serif lining-nums text-2xl font-bold text-slate-900 mt-1">${fmtMoney(c * d.rates.USD, 'USD', o)}</p><p class="text-[11px] text-slate-500 mt-1">NT$${Number(c).toLocaleString('en-US')} at the live USD rate</p>` :
         (feeds.rates.state.status === 'error' ? '<p class="text-xs text-red-700 font-semibold mt-1">Rate unavailable</p>' : '<p class="text-xs text-slate-500 mt-1 animate-pulse">Fetching…</p>');
       e.innerHTML = `<div class="grid md:grid-cols-3 gap-3">
         <div class="bg-white border border-slate-200 p-4">${weatherHTML(o)}</div>
