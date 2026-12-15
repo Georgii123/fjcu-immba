@@ -9,7 +9,7 @@
 (() => {
   const $ = id => document.getElementById(id);
   const cfg = window.SUPABASE_CONFIG;
-  let sb = null, orders = [];
+  let sb = null, orders = [], ctx = null;
   const STUCK_DAYS = 7, DAY = 864e5;
   const money = n => 'NT$' + Math.round(Number(n || 0)).toLocaleString('en-US');
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -40,13 +40,14 @@
     return `<span class="font-bold ${up ? 'text-emerald-700' : 'text-red-700'}">${up ? '▲' : '▼'} ${txt}</span> <span class="text-slate-500">vs previous period</span>`;
   }
 
-  function card(title, big, line, sub, why) {
-    return `<div class="bg-white border border-slate-200 border-t-2 border-t-burgundy p-6">
+  function card(key, title, big, line, sub, why) {
+    return `<button type="button" data-kpi="${key}" class="text-left bg-white border border-slate-200 border-t-2 border-t-burgundy p-6 cursor-pointer transition duration-200 hover:-translate-y-1 hover:shadow-lg hover:border-burgundy focus:outline-none focus-visible:ring-2 focus-visible:ring-burgundy" aria-haspopup="dialog">
       <p class="text-[11px] uppercase tracking-wider font-bold text-slate-500">${title}</p>
       <p class="font-num text-4xl font-bold text-slate-900 mt-2 leading-none">${big}</p>
       <p class="text-xs mt-3">${line}</p>
       <p class="text-xs text-slate-600 mt-2">${sub}</p>
-      <p class="text-[11px] text-slate-400 mt-3 pt-3 border-t border-slate-100">${why}</p></div>`;
+      <p class="text-[11px] text-slate-400 mt-3 pt-3 border-t border-slate-100">${why}</p>
+      <p class="text-[11px] font-bold text-burgundy mt-2 uppercase tracking-wider">View the orders &rarr;</p></button>`;
   }
 
   function render() {
@@ -55,21 +56,69 @@
     const c = compute(orders, from, now + 1), p = days ? compute(orders, prevFrom, from) : null;
     const stuck = orders.filter(isStuck);
     const oldest = stuck.length ? Math.floor((now - Math.min(...stuck.map(o => +new Date(o.updated_at)))) / DAY) : 0;
+    ctx = { days, from, now, stuck, oldest, c, p };
     const label = days ? `in the last ${days} days` : 'so far';
     $('kpis').innerHTML =
-      card('Order value', money(c.value), p ? delta(c.value, p.value) : '<span class="text-slate-500">all time</span>',
-        `${c.n} order${c.n === 1 ? '' : 's'} placed ${label} (cancelled orders not counted).`,
+      card('value', 'Order value', money(c.value), p ? delta(c.value, p.value) : '<span class="text-slate-500">all time</span>',
+        `${c.n - c.cancelled} order${c.n - c.cancelled === 1 ? '' : 's'} placed ${label} (cancelled orders not counted).`,
         'Why: shows how big the marketplace is and whether it is growing.') +
-      card('Platform commission', money(c.commission), p ? delta(c.commission, p.commission) : '<span class="text-slate-500">all time</span>',
+      card('commission', 'Platform commission', money(c.commission), p ? delta(c.commission, p.commission) : '<span class="text-slate-500">all time</span>',
         `${c.completed} completed order${c.completed === 1 ? '' : 's'}. Only finished orders earn the fee.`,
         'Why: this is the income the platform really keeps.') +
-      card('Completion rate', c.rate == null ? '—' : Math.round(c.rate * 100) + '%', p ? delta(c.rate, p.rate, 'pp') : '<span class="text-slate-500">all time</span>',
+      card('rate', 'Completion rate', c.rate == null ? '—' : Math.round(c.rate * 100) + '%', p ? delta(c.rate, p.rate, 'pp') : '<span class="text-slate-500">all time</span>',
         `${c.completed} completed · ${c.cancelled} cancelled · ${c.open} still open.`,
         'Why: tells whether buyers and sellers can finish a deal, the trust signal of a marketplace.') +
-      card('Needs attention', String(stuck.length), stuck.length ? `<span class="font-bold text-red-700">Act now</span>` : '<span class="font-bold text-emerald-700">All clear</span>',
+      card('attention', 'Needs attention', String(stuck.length), stuck.length ? `<span class="font-bold text-red-700">Act now</span>` : '<span class="font-bold text-emerald-700">All clear</span>',
         stuck.length ? `Open orders with no change for ${STUCK_DAYS}+ days. The oldest has waited ${oldest} days.` : `No open order has been stuck for ${STUCK_DAYS}+ days.`,
         'Why: the only KPI that asks a person to do something today. It does not depend on the period.');
     $('kpi-note').textContent = `Period uses the date each order was placed. "Previous period" is the same number of days just before it. Updated ${new Date().toLocaleTimeString('en-GB', { hour12: false })}.`;
+  }
+
+  // ---------- windows (one <dialog>) ----------
+  const STATUS = { pending_payment: 'Waiting for payment', ready_to_ship: 'Ready to ship', shipped: 'Shipped', completed: 'Completed', cancelled: 'Cancelled' };
+  const day = d => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const inPeriod = o => { const t = +new Date(o.created_at); return t >= ctx.from && t <= ctx.now; };
+
+  function table(rows, cols) {
+    if (!rows.length) return '<p class="text-sm text-slate-500 py-6 text-center">No orders to show for this period.</p>';
+    return `<div class="overflow-x-auto"><table class="w-full text-xs text-left"><thead><tr class="text-[10px] uppercase tracking-wider text-slate-500 border-b border-slate-200">${cols.map(c => `<th class="py-2 pr-3 font-bold ${c.r ? 'text-right' : ''}">${c.h}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map(o => `<tr class="border-b border-slate-100">${cols.map(c => `<td class="py-2 pr-3 ${c.r ? 'text-right font-semibold' : ''}">${c.f(o)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  }
+  const C = {
+    id: { h: 'Order', f: o => `<span class="font-mono">${esc(String(o.id).slice(0, 8))}</span>` },
+    date: { h: 'Placed', f: o => day(o.created_at) },
+    buyer: { h: 'Buyer', f: o => esc(o.buyer_name || '') },
+    seller: { h: 'Seller', f: o => esc(o.seller_name || '') },
+    status: { h: 'Status', f: o => STATUS[o.status] || esc(o.status) },
+    total: { h: 'Total', r: 1, f: o => money(o.total) },
+    fee: { h: 'Commission', r: 1, f: o => money(o.platform_fee) },
+    wait: { h: 'No change for', r: 1, f: o => Math.floor((Date.now() - new Date(o.updated_at)) / DAY) + ' days' }
+  };
+  function detail(key) {
+    const per = ctx.days ? `in the last ${ctx.days} days` : 'so far', inR = orders.filter(inPeriod);
+    if (key === 'value') {
+      const rows = inR.filter(o => o.status !== 'cancelled');
+      return { title: 'Order value', formula: `Sum of the totals of every order placed ${per}, cancelled orders left out. Total = items + shipping.`,
+        summary: `${rows.length} orders = ${money(ctx.c.value)}`, body: table(rows, [C.id, C.date, C.buyer, C.seller, C.status, C.total]) };
+    }
+    if (key === 'commission') {
+      const rows = inR.filter(o => o.status === 'completed');
+      return { title: 'Platform commission', formula: `Commission of every completed order placed ${per}. Orders that are still open or cancelled earn nothing.`,
+        summary: `${rows.length} completed orders = ${money(ctx.c.commission)}`, body: table(rows, [C.id, C.date, C.buyer, C.seller, C.total, C.fee]) };
+    }
+    if (key === 'rate') {
+      const c = ctx.c, rows = inR.slice().sort((a, b) => a.status.localeCompare(b.status));
+      return { title: 'Completion rate', formula: `Completed ÷ (completed + cancelled) for orders placed ${per}. Orders still open are not counted yet.`,
+        summary: `${c.completed} completed · ${c.cancelled} cancelled · ${c.open} still open`, body: table(rows, [C.id, C.date, C.buyer, C.seller, C.status, C.total]) };
+    }
+    const rows = ctx.stuck.slice().sort((a, b) => new Date(a.updated_at) - new Date(b.updated_at));
+    return { title: 'Needs attention', formula: `Open orders (not completed, not cancelled) with no change for ${STUCK_DAYS}+ days. Does not depend on the period.`,
+      summary: rows.length ? `${rows.length} order${rows.length === 1 ? '' : 's'}, oldest waiting ${ctx.oldest} days` : 'Nothing is stuck', body: table(rows, [C.id, C.buyer, C.seller, C.status, C.total, C.wait]) };
+  }
+  function openWindow(key) {
+    const d = detail(key), dlg = $('kpi-dialog');
+    $('kpi-title').textContent = d.title; $('kpi-formula').textContent = d.formula; $('kpi-summary').textContent = d.summary; $('kpi-body').innerHTML = d.body;
+    if (!dlg.open) dlg.showModal();
   }
 
   async function enterApp(session) {
@@ -77,7 +126,7 @@
     $('app').classList.remove('hidden');
     $('btn-logout').classList.remove('hidden');
     const em = $('user-email'); em.textContent = session.user.email || ''; em.classList.toggle('hidden', !em.textContent);
-    const { data, error } = await sb.from('market_orders').select('id,status,total,platform_fee,created_at,updated_at').order('created_at', { ascending: false });
+    const { data, error } = await sb.from('market_orders').select('id,status,total,platform_fee,created_at,updated_at,buyer_name,seller_name').order('created_at', { ascending: false });
     if (error) { const m = $('status-msg'); m.textContent = error.message; m.className = 'mb-4 text-sm font-semibold text-red-700'; return; }
     orders = data || [];
     render();
@@ -91,6 +140,9 @@
     sb = window.supabase.createClient(cfg.url, cfg.key);
     $('btn-logout').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
     $('period').addEventListener('change', render);
+    $('kpis').addEventListener('click', e => { const b = e.target.closest('[data-kpi]'); if (b && ctx) openWindow(b.dataset.kpi); });
+    $('kpi-close').addEventListener('click', () => $('kpi-dialog').close());
+    $('kpi-dialog').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });   // click on the dark backdrop
     AdminAuth.init({ sb, area: 'the dashboard', onSession: enterApp });
   }
   initPage();
