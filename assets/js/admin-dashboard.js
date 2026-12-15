@@ -13,6 +13,7 @@
   const STUCK_DAYS = 7, DAY = 864e5;
   const money = n => 'NT$' + Math.round(Number(n || 0)).toLocaleString('en-US');
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const dmy = t => new Date(t).toLocaleDateString('en-GB');
   const isStuck = o => !['completed', 'cancelled'].includes(o.status) && Date.now() - new Date(o.updated_at) > STUCK_DAYS * DAY;
 
   /** KPI numbers for orders created in [from, to). Exposed on window for the tests. */
@@ -48,21 +49,17 @@
   const svg = (inner, label) => `<svg viewBox="0 0 360 160" class="w-full h-auto mt-4" role="img" aria-label="${esc(label)}" font-family="Inter, sans-serif" font-size="10">${inner}</svg>`;
   const empty = msg => `<p class="mt-4 py-10 text-center text-xs text-slate-400 bg-slate-50">${msg}</p>`;
 
-  /** Time buckets for the selected period: days -> 7 daily, 30 -> 6 x 5 days, 90 -> 9 x 10 days, all time -> months (max 12). */
+  /** Time buckets for the chosen range: up to 7 days -> one per day, up to 31 -> 6, up to 92 -> 9, longer -> one per month (max 12). */
   function buckets() {
-    const { days, now } = ctx, out = [];
-    if (days) {
-      const n = days === 7 ? 7 : days === 30 ? 6 : 9, size = days / n * DAY;
-      for (let i = 0; i < n; i++) { const a = now - days * DAY + i * size; out.push({ a, b: i === n - 1 ? now + 1 : a + size, label: lab(a) }); }
-    } else {
-      if (!orders.length) return out;
-      const first = new Date(Math.min(...orders.map(o => +new Date(o.created_at))));
-      let d = new Date(first.getFullYear(), first.getMonth(), 1);
-      const cur = new Date(new Date(now).getFullYear(), new Date(now).getMonth(), 1);
-      while (d <= cur) { const e = new Date(d.getFullYear(), d.getMonth() + 1, 1); out.push({ a: +d, b: +e, label: d.toLocaleDateString('en-GB', { month: 'short', year: '2-digit' }) }); d = e; }
-      return out.slice(-12);
+    const { from, end } = ctx, len = Math.round((end - from) / DAY), out = [];
+    if (len <= 92) {
+      const n = len <= 7 ? Math.max(1, len) : len <= 31 ? 6 : 9, size = (end - from) / n;
+      for (let i = 0; i < n; i++) { const a = from + i * size; out.push({ a, b: i === n - 1 ? end : a + size, label: lab(a) }); }
+      return out;
     }
-    return out;
+    let d = new Date(new Date(from).getFullYear(), new Date(from).getMonth(), 1);
+    while (+d < end) { const e = new Date(d.getFullYear(), d.getMonth() + 1, 1); out.push({ a: Math.max(+d, from), b: Math.min(+e, end), label: d.toLocaleDateString('en-GB', { month: 'short', year: '2-digit' }) }); d = e; }
+    return out.slice(-12);
   }
   const inB = (o, b) => { const t = +new Date(o.created_at); return t >= b.a && t < b.b; };
   const nice = v => { const e = Math.pow(10, Math.floor(Math.log10(v))), m = v / e; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * e; };   // round axis top to 1/2/5 x 10^n
@@ -130,13 +127,16 @@
   }
 
   function render() {
-    const days = +$('period').value, now = Date.now();
-    const from = days ? now - days * DAY : 0, prevFrom = days ? from - days * DAY : null;
-    const c = compute(orders, from, now + 1), p = days ? compute(orders, prevFrom, from) : null;
+    const fv = $('p-from').value, tv = $('p-to').value, note = $('kpi-note');
+    if (!fv || !tv) { note.textContent = 'Choose both a From and a To date.'; return; }
+    const from = +new Date(fv + 'T00:00:00'), end = +new Date(tv + 'T00:00:00') + DAY;   // To day is included
+    if (end <= from) { note.textContent = 'The From date must be on or before the To date.'; return; }
+    const prevFrom = from - (end - from);
+    const c = compute(orders, from, end), p = compute(orders, prevFrom, from);
     const stuck = orders.filter(isStuck);
-    const oldest = stuck.length ? Math.floor((now - Math.min(...stuck.map(o => +new Date(o.updated_at)))) / DAY) : 0;
-    ctx = { days, from, now, stuck, oldest, c, p };
-    const label = days ? `in the last ${days} days` : 'so far';
+    const oldest = stuck.length ? Math.floor((Date.now() - Math.min(...stuck.map(o => +new Date(o.updated_at)))) / DAY) : 0;
+    const label = `from ${dmy(from)} to ${dmy(end - 1)}`;
+    ctx = { from, end, label, stuck, oldest, c, p };
     $('kpis').innerHTML =
       card('value', 'Order value', money(c.value), p ? delta(c.value, p.value) : '<span class="text-slate-500">all time</span>',
         `${c.n - c.cancelled} order${c.n - c.cancelled === 1 ? '' : 's'} placed ${label} (cancelled orders not counted).`,
@@ -150,13 +150,13 @@
       card('attention', 'Needs attention', String(stuck.length), stuck.length ? `<span class="font-bold text-red-700">Act now</span>` : '<span class="font-bold text-emerald-700">All clear</span>',
         stuck.length ? `Open orders with no change for ${STUCK_DAYS}+ days. The oldest has waited ${oldest} days.` : `No open order has been stuck for ${STUCK_DAYS}+ days.`,
         'Why: the only KPI that asks a person to do something today. It does not depend on the period.', attentionChart());
-    $('kpi-note').textContent = `Period uses the date each order was placed. "Previous period" is the same number of days just before it. Updated ${new Date().toLocaleTimeString('en-GB', { hour12: false })}.`;
+    $('kpi-note').textContent = `Period uses the date each order was placed. "Previous period" is the same number of days just before your From date. Updated ${new Date().toLocaleTimeString('en-GB', { hour12: false })}.`;
   }
 
   // ---------- windows (one <dialog>) ----------
   const STATUS = { pending_payment: 'Waiting for payment', ready_to_ship: 'Ready to ship', shipped: 'Shipped', completed: 'Completed', cancelled: 'Cancelled' };
   const day = d => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-  const inPeriod = o => { const t = +new Date(o.created_at); return t >= ctx.from && t <= ctx.now; };
+  const inPeriod = o => { const t = +new Date(o.created_at); return t >= ctx.from && t < ctx.end; };
 
   function table(rows, cols) {
     if (!rows.length) return '<p class="text-sm text-slate-500 py-6 text-center">No orders to show for this period.</p>';
@@ -174,7 +174,7 @@
     wait: { h: 'No change for', r: 1, f: o => Math.floor((Date.now() - new Date(o.updated_at)) / DAY) + ' days' }
   };
   function detail(key) {
-    const per = ctx.days ? `in the last ${ctx.days} days` : 'so far', inR = orders.filter(inPeriod);
+    const per = ctx.label, inR = orders.filter(inPeriod);
     if (key === 'value') {
       const rows = inR.filter(o => o.status !== 'cancelled');
       return { title: 'Order value', formula: `Sum of the totals of every order placed ${per}, cancelled orders left out. Total = items + shipping.`,
@@ -208,6 +208,8 @@
     const { data, error } = await sb.from('market_orders').select('id,status,total,platform_fee,created_at,updated_at,buyer_name,seller_name').order('created_at', { ascending: false });
     if (error) { const m = $('status-msg'); m.textContent = error.message; m.className = 'mb-4 text-sm font-semibold text-red-700'; return; }
     orders = data || [];
+    const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), t = new Date();
+    $('p-to').value = iso(t); $('p-from').value = iso(new Date(t.getTime() - 29 * DAY));   // default: last 30 days
     render();
   }
 
@@ -218,7 +220,7 @@
     if (!window.supabase || !window.supabase.createClient) return problem('Could not load the Supabase library. Check your internet connection and reload.');
     sb = window.supabase.createClient(cfg.url, cfg.key);
     $('btn-logout').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
-    $('period').addEventListener('change', render);
+    $('p-from').addEventListener('change', render); $('p-to').addEventListener('change', render);
     $('kpis').addEventListener('click', e => { const b = e.target.closest('[data-kpi]'); if (b && ctx) openWindow(b.dataset.kpi); });
     $('kpi-close').addEventListener('click', () => $('kpi-dialog').close());
     $('kpi-dialog').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });   // click on the dark backdrop

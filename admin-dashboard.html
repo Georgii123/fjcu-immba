@@ -53,10 +53,7 @@
       <p id="status-msg" class="mb-4 text-sm font-semibold hidden" role="status" aria-live="polite"></p>
       <div class="flex flex-wrap items-end justify-between gap-4 mb-6">
         <p class="text-sm text-slate-600 max-w-2xl">Four numbers that summarise every imMBA Market transaction. Each one is compared with the period before it.</p>
-        <label class="text-xs font-bold text-slate-600">Period
-          <select id="period" class="ml-2 border border-slate-300 bg-white px-3 py-2 text-sm font-normal focus:outline-none focus:border-burgundy">
-            <option value="30" selected>Last 30 days</option><option value="7">Last 7 days</option><option value="90">Last 90 days</option><option value="0">All time</option>
-          </select></label>
+        <div class="flex flex-wrap items-end gap-4"><label class="text-xs font-bold text-slate-600">From <input id="p-from" type="date" class="ml-2 border border-slate-300 bg-white px-3 py-2 text-sm font-normal focus:outline-none focus:border-burgundy"></label><label class="text-xs font-bold text-slate-600">To <input id="p-to" type="date" class="ml-2 border border-slate-300 bg-white px-3 py-2 text-sm font-normal focus:outline-none focus:border-burgundy"></label></div>
       </div>
 
       <div id="kpis" class="grid sm:grid-cols-2 gap-4"></div>
